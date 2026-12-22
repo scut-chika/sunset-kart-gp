@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sunset Kart GP — a seaside kart racer</title>
+<meta name="description" content="Sunset Kart GP: an original offline browser kart racer. Eight karts, three laps at golden hour, drift boosts, items and a sandy shortcut.">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main id="stage" aria-label="Sunset Kart GP game stage">
+  <canvas id="game" width="1280" height="720"
+    aria-label="Sunset Kart GP: race eight karts over three laps. Arrow keys or WASD drive, Space drifts, Shift uses an item."></canvas>
+
+  <!-- Heads-up display: lap counter, race position, standings, item slot,
+       speedometer, coin count and the minimap. Filled by src/hud.js. -->
+  <section id="hud" aria-hidden="true">
+    <div id="hud-lap" class="hud-card">
+      <div id="hud-lap-label">LAP</div>
+      <div id="hud-lap-value">1<span class="hud-dim">/3</span></div>
+      <div id="hud-clock">0:00.00</div>
+      <div id="hud-best-lap"></div>
+    </div>
+
+    <div id="hud-position" class="hud-card">
+      <div id="hud-position-value">8<span class="hud-suffix">th</span><span class="hud-dim">/8</span></div>
+      <ol id="hud-standings"></ol>
+    </div>
+
+    <div id="hud-item" class="hud-card">
+      <div id="hud-item-icon"></div>
+      <div id="hud-item-label">NO ITEM</div>
+      <div id="hud-item-hint">SHIFT / CLICK</div>
+    </div>
+
+    <div id="hud-speed" class="hud-card">
+      <div id="hud-speed-value">0</div>
+      <div id="hud-speed-unit">km/h</div>
+      <div id="hud-coins"><span id="hud-coin-dot"></span><span id="hud-coin-count">0</span></div>
+    </div>
+
+    <canvas id="hud-minimap" width="196" height="150"></canvas>
+    <div id="hud-message"></div>
+    <div id="hud-submessage"></div>
+    <div id="hud-countdown"></div>
+  </section>
+
+  <!-- Title menu -->
+  <section id="menu" class="overlay">
+    <div class="panel menu-panel">
+      <p class="eyebrow">SEASIDE CIRCUIT · GOLDEN HOUR · 3 LAPS</p>
+      <h1>SUNSET<br>KART GP</h1>
+      <p class="tagline">Eight karts, one lighthouse, and a sandy shortcut
+        nobody marked on the map. Drift the bends, bank the coins,
+        and cross the line first.</p>
+      <button id="menu-start" type="button">START RACE</button>
+      <div class="controls-grid">
+        <div><kbd>&larr;</kbd><kbd>&rarr;</kbd> / <kbd>A</kbd><kbd>D</kbd><span>steer</span></div>
+        <div><kbd>&uarr;</kbd> / <kbd>W</kbd><span>accelerate</span></div>
+        <div><kbd>&darr;</kbd> / <kbd>S</kbd><span>brake</span></div>
+        <div><kbd>SPACE</kbd><span>hold to drift, release to boost</span></div>
+        <div><kbd>SHIFT</kbd> / click<span>use item</span></div>
+        <div><kbd>P</kbd> pause · <kbd>R</kbd> restart · <kbd>M</kbd> mute</div>
+      </div>
+      <p class="menu-foot">Turbo cans, oil slicks, shield bubbles and coin
+        magnets hide in the glowing boxes. Trailing racers draw stronger
+        items — nobody is out of this race.</p>
+    </div>
+  </section>
+
+  <!-- Pause -->
+  <section id="pause" class="overlay hidden">
+    <div class="panel small-panel">
+      <h2>PAUSED</h2>
+      <p>The sun is holding still for you.</p>
+      <button id="pause-resume" type="button">RESUME</button>
+      <button id="pause-restart" type="button" class="ghost">RESTART RACE</button>
+    </div>
+  </section>
+
+  <!-- Finish / results -->
+  <section id="results" class="overlay hidden">
+    <div class="panel results-panel">
+      <div id="results-trophy" aria-hidden="true"></div>
+      <h2 id="results-title">FINISH!</h2>
+      <p id="results-subtitle"></p>
+      <table id="results-table">
+        <thead><tr><th>POS</th><th>RACER</th><th>TIME / GAP</th><th>BEST LAP</th></tr></thead>
+        <tbody id="results-body"></tbody>
+      </table>
+      <button id="results-again" type="button">RACE AGAIN</button>
+    </div>
+  </section>
+
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

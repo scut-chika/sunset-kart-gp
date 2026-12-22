@@ -1,0 +1,217 @@
+/* Sunset Kart GP — HUD, menus and results styling.
+   The world itself is drawn on the canvas (src/render-road.js and
+   src/render-karts.js); this sheet owns everything that floats above it:
+   lap/position cards, the item slot, speedometer, minimap frame,
+   centre messages, and the title / pause / results overlays. */
+
+:root {
+  --ink: #fff7ea;
+  --ink-dim: rgba(255, 247, 234, 0.62);
+  --card: rgba(38, 18, 48, 0.58);
+  --card-edge: rgba(255, 205, 140, 0.45);
+  --accent: #ffb340;
+  --accent-hot: #ff6b35;
+  --teal: #19c2b8;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #2a1230;
+  font-family: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--ink);
+}
+
+#stage { position: fixed; inset: 0; }
+
+#game {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+/* ---------- HUD ---------- */
+
+#hud { position: absolute; inset: 0; pointer-events: none; }
+
+.hud-card {
+  position: absolute;
+  background: var(--card);
+  border: 2px solid var(--card-edge);
+  border-radius: 16px;
+  padding: 10px 16px;
+  backdrop-filter: blur(3px);
+  box-shadow: 0 6px 22px rgba(20, 4, 28, 0.35);
+}
+
+.hud-dim { color: var(--ink-dim); font-size: 0.55em; font-weight: 700; }
+
+#hud-lap { top: 18px; left: 20px; min-width: 168px; }
+#hud-lap-label {
+  font-size: 15px; font-weight: 800; letter-spacing: 0.34em; color: var(--accent);
+}
+#hud-lap-value { font-size: 54px; font-weight: 900; line-height: 1.02; }
+#hud-clock { font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#hud-best-lap { font-size: 14px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+
+#hud-position { top: 18px; right: 20px; min-width: 196px; text-align: right; }
+#hud-position-value { font-size: 54px; font-weight: 900; line-height: 1.02; }
+#hud-position-value .hud-suffix { font-size: 0.5em; color: var(--accent); }
+#hud-standings {
+  list-style: none; margin: 6px 0 2px; padding: 0;
+  font-size: 14.5px; font-weight: 700; line-height: 1.5; text-align: left;
+}
+#hud-standings li { display: flex; align-items: center; gap: 7px; opacity: 0.92; }
+#hud-standings li.me { color: var(--accent); }
+#hud-standings .dot {
+  width: 11px; height: 11px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85); flex: none;
+}
+#hud-standings .gap { margin-left: auto; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+
+#hud-item {
+  left: 20px; bottom: 20px; width: 132px; text-align: center;
+  padding: 12px 8px 10px;
+}
+#hud-item-icon { height: 58px; display: grid; place-items: center; }
+#hud-item-icon svg { width: 56px; height: 56px; filter: drop-shadow(0 3px 6px rgba(0,0,0,0.45)); }
+#hud-item-label { font-size: 16px; font-weight: 900; letter-spacing: 0.08em; }
+#hud-item-hint { font-size: 11px; font-weight: 700; letter-spacing: 0.14em; color: var(--ink-dim); }
+#hud-item.rolling #hud-item-icon svg { animation: item-roll 0.16s linear infinite; }
+@keyframes item-roll {
+  0% { transform: translateY(-3px) rotate(-6deg); }
+  50% { transform: translateY(3px) rotate(6deg); }
+  100% { transform: translateY(-3px) rotate(-6deg); }
+}
+
+#hud-speed { right: 20px; bottom: 20px; text-align: right; min-width: 158px; }
+#hud-speed-value { font-size: 56px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+#hud-speed-unit { font-size: 14px; font-weight: 800; letter-spacing: 0.2em; color: var(--accent); }
+#hud-coins {
+  margin-top: 6px; font-size: 20px; font-weight: 800;
+  display: flex; align-items: center; gap: 7px; justify-content: flex-end;
+}
+#hud-coin-dot {
+  width: 17px; height: 17px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, #fff3b0, #ffc93c 55%, #d98a00);
+  border: 2px solid #ffe9a3;
+}
+
+#hud-minimap {
+  position: absolute; left: 168px; bottom: 20px;
+  background: rgba(38, 18, 48, 0.42);
+  border: 2px solid var(--card-edge);
+  border-radius: 16px;
+}
+
+#hud-message, #hud-submessage, #hud-countdown {
+  position: absolute; left: 0; right: 0; text-align: center;
+  font-weight: 900; pointer-events: none;
+  text-shadow: 0 4px 0 rgba(90, 20, 60, 0.55), 0 10px 34px rgba(20, 4, 28, 0.6);
+}
+#hud-message { top: 21%; font-size: 64px; letter-spacing: 0.04em; color: #fff3d6; }
+#hud-submessage { top: calc(21% + 78px); font-size: 24px; color: var(--ink); }
+#hud-countdown { top: 9%; font-size: 118px; color: var(--accent); }
+#hud-countdown.go { color: #7dff8a; }
+
+/* ---------- Overlays ---------- */
+
+.overlay {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: linear-gradient(180deg, rgba(42, 14, 54, 0.18), rgba(42, 14, 54, 0.44));
+}
+.overlay.hidden { display: none; }
+
+.panel {
+  background: rgba(34, 16, 48, 0.82);
+  border: 2px solid var(--card-edge);
+  border-radius: 26px;
+  padding: 34px 44px;
+  text-align: center;
+  box-shadow: 0 24px 70px rgba(10, 2, 18, 0.55);
+  backdrop-filter: blur(6px);
+  max-width: min(680px, 92vw);
+}
+
+.eyebrow {
+  margin: 0 0 8px; font-size: 14px; font-weight: 800;
+  letter-spacing: 0.32em; color: var(--accent);
+}
+.menu-panel h1 {
+  margin: 0; font-size: 84px; line-height: 0.98; font-weight: 900;
+  letter-spacing: 0.01em;
+  background: linear-gradient(180deg, #fff3d6 12%, #ffb340 52%, #ff6b35 88%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 5px 0 rgba(90, 20, 60, 0.45));
+}
+.tagline { font-size: 18px; line-height: 1.5; color: var(--ink); margin: 16px 6px 22px; }
+.menu-foot { font-size: 14.5px; line-height: 1.5; color: var(--ink-dim); margin: 18px 4px 0; }
+
+button {
+  font: inherit; font-size: 21px; font-weight: 900; letter-spacing: 0.1em;
+  color: #33122e; background: linear-gradient(180deg, #ffd166, #ff9f2e);
+  border: 0; border-radius: 999px; padding: 15px 44px; cursor: pointer;
+  box-shadow: 0 8px 0 #b95a12, 0 16px 34px rgba(0, 0, 0, 0.4);
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+button:hover { transform: translateY(-2px); box-shadow: 0 10px 0 #b95a12, 0 20px 38px rgba(0,0,0,0.4); }
+button:active { transform: translateY(4px); box-shadow: 0 4px 0 #b95a12; }
+button.ghost {
+  background: transparent; color: var(--ink);
+  border: 2px solid var(--card-edge); box-shadow: none; margin-left: 10px;
+}
+button:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
+
+.controls-grid {
+  margin-top: 24px; display: grid; grid-template-columns: 1fr 1fr;
+  gap: 9px 26px; font-size: 15px; font-weight: 700; text-align: left;
+}
+.controls-grid span { color: var(--ink-dim); font-weight: 600; margin-left: 8px; }
+kbd {
+  display: inline-block; min-width: 26px; text-align: center;
+  padding: 3px 7px; margin-right: 4px; border-radius: 7px;
+  background: rgba(255, 247, 234, 0.14);
+  border: 1px solid rgba(255, 247, 234, 0.4);
+  border-bottom-width: 3px; font: inherit; font-size: 13px; font-weight: 800;
+}
+
+.small-panel h2, .results-panel h2 {
+  margin: 0 0 8px; font-size: 46px; font-weight: 900; letter-spacing: 0.05em;
+}
+.small-panel p { color: var(--ink-dim); font-size: 17px; margin: 0 0 22px; }
+
+.results-panel { min-width: min(620px, 94vw); padding: 28px 40px 32px; }
+#results-trophy svg { width: 86px; height: 86px; filter: drop-shadow(0 8px 18px rgba(0,0,0,0.45)); }
+#results-subtitle { margin: 0 0 16px; font-size: 18px; color: var(--accent); font-weight: 800; }
+#results-table {
+  width: 100%; border-collapse: collapse; margin-bottom: 24px;
+  font-size: 18px; font-variant-numeric: tabular-nums;
+}
+#results-table th {
+  font-size: 12.5px; letter-spacing: 0.22em; color: var(--ink-dim);
+  padding: 6px 10px; border-bottom: 2px solid var(--card-edge); text-align: left;
+}
+#results-table td { padding: 7px 10px; text-align: left; font-weight: 700; }
+#results-table tr.me td { color: var(--accent); background: rgba(255, 179, 64, 0.13); }
+#results-table .dot {
+  display: inline-block; width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.85); margin-right: 9px; vertical-align: -1px;
+}
+
+#status {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .menu-panel h1 { font-size: 56px; }
+  #hud-minimap { display: none; }
+  #hud-lap-value, #hud-position-value, #hud-speed-value { font-size: 38px; }
+  #hud-standings { display: none; }
+}
