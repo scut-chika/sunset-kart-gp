@@ -1,0 +1,1 @@
+{"description":"Sunset Kart GP — an original seaside kart racer that plays offline in a desktop browser.","engines":{"node":">=22"},"license":"MIT","name":"sunset-kart-gp","private":true,"scripts":{"build":"MAKEFUN_OUTPUT_DIR=out node main.ts","serve":"node serve.ts","test":"node tests/build.test.mjs"},"type":"module","version":"1.0.0"}
