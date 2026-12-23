@@ -29,26 +29,39 @@ double-click.)
   bends; the racing line and the coin lines reward a tidy lap.
 - **Drift:** hold **Space** while steering through a bend. Charge
   builds through two tiers — blue flames, then orange — and releasing
-  Space fires the boost. Drifting holds your pace where grip driving
+  Space fires the boost; the charge bar and the sparks off the loaded
+  tyre show exactly what you have banked, and releasing into an
+  active boost chains it. Drifting holds your pace where grip driving
   would scrub it, so the fast way around is sideways.
+- **Slipstream:** tuck into the pocket behind a rival and the air
+  does some of the work — a top-speed and acceleration bonus that
+  fades when you pull out. Patience, then the slingshot pass.
 - **Items:** glowing boxes hold a **turbo can** (boost), an **oil
   slick** (drop it behind you; whoever rolls through spins exactly
-  once), a **shield bubble** (blocks one slick), or a **coin magnet**
-  (pulls coins in). The draw is weighted by position — trailing
-  racers draw the strong comeback tools, leaders mostly draw defence.
-  **Shift** or a mouse click uses the item.
+  once), a **shield bubble** (blocks one slick and converts the save
+  into boost), or a **coin magnet** (pulls coins in). The draw is
+  weighted by position — trailing racers draw the strong comeback
+  tools, leaders mostly draw defence — and the tools scale too: a
+  last-place turbo burns longer than a leader's. **Shift** or a mouse
+  click uses the item.
 - **Coins** sit on the racing line and add a small top-speed bonus,
-  up to ten. Spin out and you drop three.
+  up to ten. Chain them quickly to build a streak; every fifth
+  chained coin pays a boost. Spin out and you drop three.
 - **The sand cut:** the inside of the lighthouse hairpin is packed
   sand, signposted if you look. It is slower than asphalt but cuts
   the corner and banks distance — worth it when the pack is wide.
+  Chevron boards mark the outside of every sharp bend.
 - **The race:** 3 laps against seven rivals who follow racing lines,
-  drift for boost, dodge oil they can see, and spend items with
-  intent. Live standings, lap timer, best lap, item slot, speedometer
-  and a minimap stay on screen; the finish brings a full results
-  table with gaps and best laps.
-- **Keys:** P pauses, R restarts, M mutes. All sound — engine, drift
-  squeal, boosts, chimes, fanfare — is synthesized with WebAudio.
+  drift for boost, draft each other, defend their line under
+  pressure (and occasionally crack and run wide), dodge oil they can
+  see, and spend items with intent. The HUD narrates the story:
+  neighbour gaps, position-change arrows, best-lap delta, fastest-lap
+  holder, drift charge, coin streak. The finish brings a full results
+  table with gaps, best laps and your race in one line.
+- **Keys:** P pauses, R restarts, M mutes. A standard gamepad works
+  too — stick steers, triggers pedal, A drifts, B uses the item. All
+  sound — engine, drift squeal, slipstream wind, boosts, chimes,
+  fanfare — is synthesized with WebAudio.
 
 Everything is original: the circuit, the eight racers, the items, the
 art (hand-drawn Canvas 2D vectors) and the sounds. No external assets,
