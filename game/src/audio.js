@@ -1,7 +1,9 @@
 // audio.js — every sound is synthesized with WebAudio: the engine
-// hum that tracks speed, drift squeal, boost whoosh, coin chime,
-// item roulette, countdown beeps and the finish fanfare. No files,
-// no network. The context starts on the first user gesture.
+// hum that tracks speed, drift squeal, slipstream wind, boost
+// whoosh, coin chime (pitch climbs with the streak), item roulette,
+// overtake sting, fastest-lap jingle, countdown beeps and the finish
+// fanfare. No files, no network. The context starts on the first
+// user gesture.
 
 export function createAudio() {
   let ctx = null;
@@ -10,6 +12,7 @@ export function createAudio() {
   let engineGain = null;
   let driftSource = null;
   let driftGain = null;
+  let windGain = null;
   let muted = false;
 
   function ensureContext() {
@@ -36,7 +39,8 @@ export function createAudio() {
     engineOsc.connect(engineFilter).connect(engineGain).connect(master);
     engineOsc.start();
 
-    // Drift: looped filtered noise, gain follows the slide.
+    // Shared noise buffer: drift squeal (band-pass, high) and
+    // slipstream wind (band-pass, low) are two taps off one source.
     const noiseBuffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -50,6 +54,13 @@ export function createAudio() {
     driftGain = ctx.createGain();
     driftGain.gain.value = 0;
     driftSource.connect(driftFilter).connect(driftGain).connect(master);
+    const windFilter = ctx.createBiquadFilter();
+    windFilter.type = "bandpass";
+    windFilter.frequency.value = 480;
+    windFilter.Q.value = 0.8;
+    windGain = ctx.createGain();
+    windGain.gain.value = 0;
+    driftSource.connect(windFilter).connect(windGain).connect(master);
     driftSource.start();
     return true;
   }
@@ -77,8 +88,8 @@ export function createAudio() {
       if (master) master.gain.value = muted ? 0 : 0.5;
       return muted;
     },
-    /** Continuous engine + drift levels from the player's kart. */
-    setEngine(speedPercent, drifting, racing) {
+    /** Continuous engine + drift + wind levels from the player's kart. */
+    setEngine(speedPercent, drifting, racing, drafting = false) {
       if (!ctx) return;
       const target = racing ? 0.05 + speedPercent * 0.075 : 0;
       engineGain.gain.setTargetAtTime(target, ctx.currentTime, 0.08);
@@ -86,20 +97,33 @@ export function createAudio() {
         52 + speedPercent * 165, ctx.currentTime, 0.06);
       driftGain.gain.setTargetAtTime(
         drifting && racing ? 0.11 : 0, ctx.currentTime, 0.05);
+      // The pocket is quieter than open air — wind drops, then rushes
+      // back as you pull out for the pass.
+      windGain.gain.setTargetAtTime(
+        racing ? (drafting ? 0.015 : 0.03 + speedPercent * 0.05) : 0,
+        ctx.currentTime, 0.12);
     },
     countdownBeep(final) {
       tone(final ? 880 : 440, final ? 0.5 : 0.22,
         { type: "square", gain: 0.16 });
+      if (final) tone(1320, 0.5, { type: "triangle", gain: 0.1 });
     },
     driftTier(tier) {
       tone(tier >= 2 ? 1180 : 840, 0.16, { type: "triangle", gain: 0.2 });
+      if (tier >= 2) tone(1568, 0.2, { type: "triangle", gain: 0.12, delay: 0.06 });
     },
     boost() {
       tone(320, 0.45, { type: "sawtooth", gain: 0.13, slideTo: 980 });
     },
-    coin() {
-      tone(1320, 0.09, { type: "square", gain: 0.07 });
-      tone(1760, 0.16, { type: "square", gain: 0.07, delay: 0.07 });
+    coin(streak = 0) {
+      // Each chained coin rings a step higher, capped at an octave.
+      const lift = Math.pow(2, Math.min(streak, 12) / 12);
+      tone(1320 * lift, 0.09, { type: "square", gain: 0.07 });
+      tone(1760 * lift, 0.16, { type: "square", gain: 0.07, delay: 0.07 });
+    },
+    coinStreak() {
+      [1047, 1319, 1568].forEach((f, i) =>
+        tone(f, 0.14, { type: "triangle", gain: 0.16, delay: i * 0.06 }));
     },
     itemBox() {
       [660, 880, 1100].forEach((f, i) =>
@@ -117,6 +141,20 @@ export function createAudio() {
       tone(240, 0.2, { type: "square", gain: 0.15, slideTo: 480 });
     },
     bump() { tone(120, 0.12, { type: "square", gain: 0.12 }); },
+    overtake(gained) {
+      // Rising sting for a pass made, falling sigh for one lost.
+      if (gained) {
+        tone(587, 0.12, { type: "triangle", gain: 0.16 });
+        tone(880, 0.18, { type: "triangle", gain: 0.16, delay: 0.09 });
+      } else {
+        tone(440, 0.14, { type: "triangle", gain: 0.1 });
+        tone(349, 0.2, { type: "triangle", gain: 0.1, delay: 0.1 });
+      }
+    },
+    fastestLap() {
+      [784, 988, 1175, 1568, 1175, 1568].forEach((f, i) =>
+        tone(f, 0.16, { type: "triangle", gain: 0.17, delay: i * 0.09 }));
+    },
     lap(final) {
       const notes = final ? [784, 988, 1175, 1568] : [784, 1047];
       notes.forEach((f, i) =>

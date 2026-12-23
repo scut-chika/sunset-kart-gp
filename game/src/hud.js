@@ -1,10 +1,13 @@
-// hud.js — the heads-up display: lap counter, race clock, position
-// and live standings, item slot, speedometer, coin count, minimap,
-// centre messages and the results table. DOM for crisp text; the
-// minimap is a small canvas tracing the circuit outline.
+// hud.js — the heads-up display: lap counter with best-lap delta,
+// race clock, position with neighbour gaps, live standings with
+// position-change arrows, item slot, speedometer, coin count and
+// streak, drift-charge bar, minimap, centre messages and the results
+// table. DOM for crisp text; the minimap is a small canvas tracing
+// the circuit outline.
 
 import { MAX_SPEED, SEGMENT_LENGTH, TOTAL_LAPS } from "./track.js";
-import { formatTime, gapToLeader, ordinal } from "./race-state.js";
+import { formatDelta, formatTime, gapToLeader, neighbourGaps, ordinal } from "./race-state.js";
+import { driftChargeFraction } from "./physics.js";
 import { ITEM_DEFS, itemIconSvg } from "./items.js";
 
 const $ = (id) => document.getElementById(id);
@@ -16,12 +19,16 @@ export function createHud() {
     clock: $("hud-clock"),
     bestLap: $("hud-best-lap"),
     positionValue: $("hud-position-value"),
+    gaps: $("hud-gaps"),
     standings: $("hud-standings"),
     itemCard: $("hud-item"),
     itemIcon: $("hud-item-icon"),
     itemLabel: $("hud-item-label"),
     speedValue: $("hud-speed-value"),
     coinCount: $("hud-coin-count"),
+    coinStreak: $("hud-coin-streak"),
+    driftBar: $("hud-drift"),
+    driftFill: $("hud-drift-fill"),
     minimap: $("hud-minimap"),
     message: $("hud-message"),
     submessage: $("hud-submessage"),
@@ -49,29 +56,66 @@ export function createHud() {
     els.lapValue.innerHTML =
       `${Math.min(player.lap, TOTAL_LAPS)}<span class="hud-dim">/${TOTAL_LAPS}</span>`;
     els.clock.textContent = formatTime(player.finished ? player.finishTime : game.raceTime);
-    els.bestLap.textContent = player.bestLapTime
-      ? "BEST " + formatTime(player.bestLapTime)
-      : player.lastLapTime ? "LAST " + formatTime(player.lastLapTime) : "";
+    // Best lap, with the last lap's delta against it when both exist:
+    // green means the last lap was the personal best.
+    if (player.bestLapTime) {
+      const delta = player.lastLapDelta !== null && player.lastLapTime !== player.bestLapTime
+        ? ` <span class="lap-delta ${player.lastLapDelta < 0 ? "good" : "bad"}">${formatDelta(player.lastLapDelta)}</span>`
+        : player.lastLapTime === player.bestLapTime
+          ? ` <span class="lap-delta good">PB</span>` : "";
+      els.bestLap.innerHTML = "BEST " + formatTime(player.bestLapTime) + delta;
+    } else {
+      els.bestLap.textContent = player.lastLapTime
+        ? "LAST " + formatTime(player.lastLapTime) : "";
+    }
     const pos = player.position;
     const suffix = ordinal(pos).replace(String(pos), "");
     els.positionValue.innerHTML =
       `${pos}<span class="hud-suffix">${suffix}</span><span class="hud-dim">/8</span>`;
+
+    // Neighbour gaps: who is catchable, who is coming.
+    const gaps = neighbourGaps(player, standings);
+    const aheadText = gaps.ahead === null ? "LEADING"
+      : `▲ ${gaps.aheadName} +${gaps.ahead.toFixed(1)}`;
+    const behindText = gaps.behind === null ? ""
+      : `▼ ${gaps.behindName} -${gaps.behind.toFixed(1)}`;
+    els.gaps.textContent = behindText ? `${aheadText} · ${behindText}` : aheadText;
+
     els.speedValue.textContent =
       String(Math.round(player.speed / MAX_SPEED * 184));
     els.coinCount.textContent = String(player.coins);
+    els.coinStreak.textContent = player.coinStreak >= 3
+      ? `×${player.coinStreak} STREAK` : "";
+
+    // Drift charge bar: fills to the blue tier at half, orange at
+    // full, and changes colour with the banked tier.
+    const fraction = driftChargeFraction(player);
+    els.driftBar.classList.toggle("active", player.drifting || player.boostT > 0);
+    els.driftFill.style.width = (player.boostT > 0 ? 100 : fraction * 100) + "%";
+    els.driftFill.className = player.boostT > 0
+      ? (player.boostTier >= 2 ? "tier-2" : "tier-1")
+      : player.driftTier >= 2 ? "tier-2"
+      : player.driftTier >= 1 ? "tier-1" : "charging";
 
     // Standings rebuild only when the order (or gaps) visibly change.
+    // A fresh position change shows an arrow for a few seconds.
     const leader = standings[0];
     const key = standings.map((r) => r.id).join(",") +
-      Math.floor(game.raceTime * 2);
+      Math.floor(game.raceTime * 2) +
+      standings.map((r) => r.positionDeltaT < 4 ? r.positionDelta : 0).join(",");
     if (key !== lastStandingsKey) {
       lastStandingsKey = key;
       els.standings.innerHTML = standings.map((racer, i) => {
         const gap = i === 0 ? "—"
           : "+" + gapToLeader(racer, leader, game.track).toFixed(1);
+        const arrow = racer.positionDeltaT < 4 && racer.positionDelta !== 0
+          ? `<span class="pos-arrow ${racer.positionDelta > 0 ? "up" : "down"}">` +
+            `${racer.positionDelta > 0 ? "▲" : "▼"}${Math.abs(racer.positionDelta)}</span>`
+          : "";
+        const fast = game.fastestLap === racer ? `<span class="fast-lap">FL</span>` : "";
         return `<li class="${racer.isPlayer ? "me" : ""}">` +
           `<span>${i + 1}</span><span class="dot" style="background:${racer.body}"></span>` +
-          `<span>${racer.name}</span><span class="gap">${gap}</span></li>`;
+          `<span>${racer.name}</span>${arrow}${fast}<span class="gap">${gap}</span></li>`;
       }).join("");
     }
 
@@ -193,12 +237,19 @@ export function showResults(game) {
       ? (i === 0 ? formatTime(racer.finishTime)
         : "+" + (racer.finishTime - winner.finishTime).toFixed(2))
       : "+" + gapToLeader(racer, winner, track).toFixed(1) + " (est.)";
+    const fl = game.fastestLap === racer ? ` <span class="fast-lap">FL</span>` : "";
     return `<tr class="${racer.isPlayer ? "me" : ""}">` +
       `<td>${i + 1}</td>` +
-      `<td><span class="dot" style="background:${racer.body}"></span>${racer.name}</td>` +
+      `<td><span class="dot" style="background:${racer.body}"></span>${racer.name}${fl}</td>` +
       `<td>${time}</td>` +
       `<td>${racer.bestLapTime ? formatTime(racer.bestLapTime) : "--:--.--"}</td></tr>`;
   }).join("");
+  // Your race in one line: places gained, drift boosts, top speed.
+  const stats = game.stats;
+  $("results-stats").textContent =
+    `Places gained ${player.placesGained} · best ${ordinal(player.bestPosition)} · ` +
+    `drift boosts ${stats.driftBoosts} · items ${stats.itemsUsed} · ` +
+    `coins ${stats.coins} · top speed ${Math.round(stats.topSpeedKmh)} km/h`;
   $("results").classList.remove("hidden");
 }
 

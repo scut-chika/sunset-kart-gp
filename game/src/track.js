@@ -117,6 +117,7 @@ export function buildTrack(rng) {
   for (let n = bridgeStart; n < bridgeEnd; n++) segments[n].bridge = true;
 
   placeScenery(segments, rng, { hairpinStart, bridgeStart, bridgeEnd });
+  placeChevronSigns(segments);
   const itemBoxes = placeItemBoxes(segments);
   const coins = placeCoins(segments);
   const outline = buildMinimapOutline(segments);
@@ -177,6 +178,25 @@ function placeScenery(segments, rng, marks) {
       add(n + 2, rng() < 0.7 ? "palm" : "pine",
         -side * (3.0 + rng() * 1.2), 1.1 + rng() * 0.6);
     }
+  }
+}
+
+/**
+ * Chevron warning boards on the outside of every sharp bend, so the
+ * road telegraphs its hardest corners before the curve arrives.
+ * The renderer draws them from the sprite kind and facing.
+ */
+function placeChevronSigns(segments) {
+  const total = segments.length;
+  for (let n = 6; n < total; n += 7) {
+    const seg = segments[n];
+    if (Math.abs(seg.curve) < 3.6 || seg.bridge) continue;
+    // Outside of the bend: curve right means boards on the left.
+    const side = seg.curve > 0 ? -1 : 1;
+    seg.sprites.push({
+      kind: seg.curve > 0 ? "chevron-right" : "chevron-left",
+      offset: side * 1.62, scale: 0.9,
+    });
   }
 }
 

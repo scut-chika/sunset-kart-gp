@@ -1,7 +1,8 @@
 // physics.js — kart movement: acceleration, steering, drifting with
-// two boost tiers, off-road slowdown, the sandy shortcut, spin-outs
-// and kart-to-kart bumps. The player and the autopilot both drive
-// through updatePlayerKart, so scripted playtests use real physics.
+// two boost tiers, slipstream drafting, off-road slowdown, the sandy
+// shortcut, spin-outs and kart-to-kart bumps. The player and the
+// autopilot both drive through updatePlayerKart, so scripted
+// playtests use real physics.
 
 import { MAX_SPEED, segmentAt } from "./track.js";
 
@@ -15,14 +16,51 @@ export const SPIN_DURATION = 1.15;             // one full rotation, exactly
 const CENTRIFUGAL = 0.21;                      // how hard bends push you wide
 const STEER_RATE = 2.35;                       // lateral speed at full pace
 const DRIFT_STEER_RATE = 3.5;
+// Slipstream: sit in the pocket behind a rival and the air does some
+// of the work — a small top-speed and acceleration bonus that rewards
+// patience before the slingshot pass. It fades the moment you pull
+// out of line, so it is a setup tool, not a permanent tow.
+export const DRAFT_RANGE = 2600;               // world units behind the leader kart
+export const DRAFT_WIDTH = 0.34;               // lateral tolerance, road offsets
+const DRAFT_TOP_BONUS = 1.045;
+const DRAFT_ACCEL_BONUS = 1.35;
 
 /** Current top speed for a racer, including boosts and coin bonus. */
 export function topSpeedFor(racer) {
   let top = MAX_SPEED * (1 + Math.min(racer.coins, 10) * 0.0035);
   if (racer.boostT > 0) top *= racer.boostTier >= 2 ? 1.19 : 1.11;
+  else if (racer.drafting) top *= DRAFT_TOP_BONUS;
   if (racer.offroad) top = Math.min(top, racer.onSand ? SAND_TOP : OFFROAD_TOP);
   if (racer.spinT > 0) top = Math.min(top, MAX_SPEED * 0.16);
   return top;
+}
+
+/**
+ * Is `racer` sitting in another kart's slipstream? Needs a rival
+ * directly ahead inside the pocket, both at real racing speed, on
+ * the asphalt. Returns the kart being drafted, or null.
+ */
+export function draftTarget(racer, racers) {
+  if (racer.spinT > 0 || racer.offroad) return null;
+  if (racer.speed < MAX_SPEED * 0.55) return null;
+  let best = null;
+  let bestDz = Infinity;
+  for (const other of racers) {
+    if (other === racer || other.finished) continue;
+    const dz = other.totalDist - racer.totalDist;
+    if (dz < 320 || dz > DRAFT_RANGE) continue;
+    if (Math.abs(other.offset - racer.offset) > DRAFT_WIDTH) continue;
+    if (dz < bestDz) { bestDz = dz; best = other; }
+  }
+  return best;
+}
+
+/** Drift charge as 0..1 toward the next tier, for the HUD bar. */
+export function driftChargeFraction(racer) {
+  if (!racer.drifting) return 0;
+  const [t1, t2] = DRIFT_TIER_TIMES;
+  if (racer.driftCharge < t1) return racer.driftCharge / t1 * 0.5;
+  return 0.5 + Math.min(1, (racer.driftCharge - t1) / (t2 - t1)) * 0.5;
 }
 
 const approach = (value, target, step) =>
@@ -31,9 +69,10 @@ const approach = (value, target, step) =>
 /**
  * Drive the player's kart for one step. `input` is
  * {left, right, up, down, drift} booleans; `hooks` receives sound and
- * particle cues (onDriftTier, onBoost, onSandSpray…).
+ * particle cues (onDriftTier, onBoost, onSandSpray, onDraft…).
+ * `racers` (optional) enables slipstream detection.
  */
-export function updatePlayerKart(racer, input, track, dt, hooks = {}) {
+export function updatePlayerKart(racer, input, track, dt, hooks = {}, racers = null) {
   const segment = segmentAt(track, racer.totalDist);
   const speedPercent = racer.speed / MAX_SPEED;
   const steer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -42,6 +81,16 @@ export function updatePlayerKart(racer, input, track, dt, hooks = {}) {
 
   updateSpin(racer, dt);
   const inControl = racer.spinT <= 0;
+
+  // --- Slipstream pocket, checked before speed so topSpeedFor sees it.
+  const wasDrafting = racer.drafting;
+  racer.drafting = racers ? draftTarget(racer, racers) !== null : false;
+  if (racer.drafting) {
+    racer.draftT += dt;
+    if (!wasDrafting) hooks.onDraft?.(racer);
+  } else {
+    racer.draftT = 0;
+  }
 
   // --- Drifting: hold Space while steering at speed to charge. ---
   const wantsDrift = inControl && input.drift && steer !== 0 &&
@@ -67,10 +116,14 @@ export function updatePlayerKart(racer, input, track, dt, hooks = {}) {
       }
     } else {
       // Release: banked charge becomes a boost, blue then orange.
+      // Releasing into an active boost chains it — the new tier wins
+      // if it is stronger, and leftover time is never thrown away.
       if (racer.driftTier > 0 && inControl) {
-        racer.boostTier = racer.driftTier;
-        racer.boostT = racer.driftTier >= 2 ? 1.15 : 0.7;
-        hooks.onBoost?.(racer.boostTier);
+        const chained = racer.boostT > 0;
+        racer.boostTier = Math.max(racer.boostTier, racer.driftTier);
+        racer.boostT = Math.max(racer.boostT,
+          racer.driftTier >= 2 ? 1.15 : 0.7) + (chained ? 0.25 : 0);
+        hooks.onBoost?.(racer.driftTier, chained);
       }
       racer.drifting = false;
       racer.driftCharge = 0;
@@ -102,7 +155,8 @@ export function updatePlayerKart(racer, input, track, dt, hooks = {}) {
   if (!inControl) {
     racer.speed = approach(racer.speed, top, BRAKING * 0.8 * dt);
   } else if (input.up || racer.boostT > 0) {
-    const accel = racer.boostT > 0 ? ACCELERATION * 2.6 : ACCELERATION;
+    let accel = racer.boostT > 0 ? ACCELERATION * 2.6 : ACCELERATION;
+    if (racer.drafting && racer.boostT <= 0) accel *= DRAFT_ACCEL_BONUS;
     racer.speed = approach(racer.speed, top, accel * dt);
   } else if (input.down) {
     racer.speed = approach(racer.speed, 0, BRAKING * dt);
@@ -125,6 +179,9 @@ export function updatePlayerKart(racer, input, track, dt, hooks = {}) {
 
   advance(racer, dt);
   if (racer.onSand && racer.speed > MAX_SPEED * 0.3) hooks.onSandSpray?.();
+  if (racer.offroad && !racer.onSand && racer.speed > MAX_SPEED * 0.35) {
+    hooks.onGrassSpray?.();
+  }
 }
 
 /** Shared forward motion, including the shortcut's corner-cut bonus. */
@@ -143,6 +200,9 @@ export function startSpin(racer) {
   racer.drifting = false;
   racer.driftCharge = 0;
   racer.driftTier = 0;
+  racer.drafting = false;
+  racer.draftT = 0;
+  racer.coinStreak = 0;
   racer.coins = Math.max(0, racer.coins - 3);
   return true;
 }
@@ -158,9 +218,11 @@ export function updateSpin(racer, dt) {
 /**
  * Gentle kart-to-kart contact: overlapping karts push each other
  * sideways and the faster one scrubs a little speed. No spin-outs —
- * items own that job.
+ * items own that job. Returns the pairs that made contact so the
+ * director can play a bump sound when the player is involved.
  */
 export function resolveKartContact(racers) {
+  const contacts = [];
   for (let i = 0; i < racers.length; i++) {
     for (let j = i + 1; j < racers.length; j++) {
       const a = racers[i], b = racers[j];
@@ -176,6 +238,8 @@ export function resolveKartContact(racers) {
       if (faster.speed - slower.speed > MAX_SPEED * 0.12) {
         faster.speed = Math.max(slower.speed, faster.speed * 0.94);
       }
+      contacts.push([a, b]);
     }
   }
+  return contacts;
 }

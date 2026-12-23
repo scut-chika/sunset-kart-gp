@@ -2,13 +2,17 @@
 //
 // Owns the game state machine (menu → countdown → racing → finished,
 // plus pause), the fixed-step simulation loop, particle and sound
-// cues, and the window.__kartGP debug interface used by scripted
+// cues, the race-story narration (overtakes, fastest laps, coin
+// streaks), and the window.__kartGP debug interface used by scripted
 // playtests. The systems themselves live in their own modules:
 // track, physics, ai-drivers, items, race-state, render-*, hud,
 // input and audio.
 
 import { buildTrack, makeRng, MAX_SPEED, TOTAL_LAPS } from "./track.js";
-import { createRacers, computeStandings, updateLapProgress, formatTime, ordinal } from "./race-state.js";
+import {
+  createRacers, computeStandings, updateLapProgress,
+  updatePositionTracking, fastestLapHolder, formatTime, ordinal,
+} from "./race-state.js";
 import { updatePlayerKart, resolveKartContact } from "./physics.js";
 import { updateAiKart, autopilotInput } from "./ai-drivers.js";
 import { updateItems, useItem, ITEM_DEFS } from "./items.js";
@@ -31,6 +35,11 @@ const hud = createHud();
 const audio = createAudio();
 const particles = createParticles();
 
+const freshStats = () => ({
+  itemsUsed: 0, oilDrops: 0, spins: 0, coins: 0, driftBoosts: 0,
+  overtakes: 0, drafts: 0, topSpeedKmh: 0,
+});
+
 const game = {
   state: "menu",          // menu | countdown | racing | paused | finished
   time: 0,                // wall-clock animation time
@@ -43,14 +52,17 @@ const game = {
   autopilot: false,
   timeScale: 1,
   oilSlicks: [],
-  stats: { itemsUsed: 0, oilDrops: 0, spins: 0, coins: 0, driftBoosts: 0 },
+  stats: freshStats(),
   track: null,
   racers: [],
   player: null,
   standings: [],
+  fastestLap: null,       // racer holding the race's fastest lap
   rng: makeRng(seedCounter),
   lastKartScreens: new Map(),
   finishShownAt: null,
+  lastOvertakeMsgAt: -99,
+  lastBumpAt: -99,
 };
 
 function resetRace(seed) {
@@ -59,13 +71,15 @@ function resetRace(seed) {
   game.racers = createRacers(game.rng);
   game.player = game.racers.find((racer) => racer.isPlayer);
   game.standings = computeStandings(game.racers);
+  game.fastestLap = null;
   game.oilSlicks = [];
   game.raceTime = 0;
   game.countdownT = 0;
   game.countdownLights = 0;
   game.cameraBlend = 0;
   game.finishShownAt = null;
-  game.stats = { itemsUsed: 0, oilDrops: 0, spins: 0, coins: 0, driftBoosts: 0 };
+  game.lastOvertakeMsgAt = -99;
+  game.stats = freshStats();
 }
 
 function startRace() {
@@ -103,10 +117,22 @@ function resumeRace() {
 // Sound, message and particle cues from the simulation systems.
 const hooks = {
   onDriftTier(tier) { audio.driftTier(tier); },
-  onBoost(tier) {
+  onBoost(tier, chained) {
     audio.boost();
     game.stats.driftBoosts += 1;
-    hud.showMessage(tier >= 2 ? "ORANGE BOOST!" : "BOOST!", "", 0.9, game.time);
+    hud.showMessage(chained ? "CHAINED BOOST!" :
+      tier >= 2 ? "ORANGE BOOST!" : "BOOST!", "", 0.9, game.time);
+  },
+  onDraft(racer) {
+    if (racer.isPlayer) {
+      game.stats.drafts += 1;
+      hud.showMessage("SLIPSTREAM!", "Pull out and slingshot past", 1.0, game.time);
+    }
+  },
+  onAiMistake(racer) {
+    if (Math.abs(racer.totalDist - game.player.totalDist) < 9000) {
+      hud.showMessage(`${racer.name} RUNS WIDE!`, "", 1.2, game.time);
+    }
   },
   onItemBox(racer) { if (racer.isPlayer) audio.itemBox(); },
   onItemReady(racer) {
@@ -117,10 +143,16 @@ const hooks = {
   },
   onCoin(racer, coin, magnetised) {
     if (racer.isPlayer) {
-      audio.coin();
+      audio.coin(racer.coinStreak);
       game.stats.coins += 1;
       spawnAtPlayer({ count: magnetised ? 10 : 5, color: "rgba(255,201,60,0.95)",
         speed: 90, size: 6, life: 0.55, gravity: -140 });
+    }
+  },
+  onCoinStreak(racer, streak) {
+    if (racer.isPlayer) {
+      audio.coinStreak();
+      hud.showMessage(`COIN STREAK ×${streak}!`, "Streak boost banked", 1.2, game.time);
     }
   },
   onTurbo(racer) {
@@ -143,7 +175,7 @@ const hooks = {
   onShieldBlock(racer) {
     if (racer.isPlayer) {
       audio.shieldBlock();
-      hud.showMessage("SHIELD BLOCKED IT!", "", 1.4, game.time);
+      hud.showMessage("SHIELD BLOCKED IT!", "Save converted to boost", 1.4, game.time);
     }
   },
   onSpin(racer) {
@@ -166,6 +198,11 @@ const hooks = {
     spawnAtPlayer({ count: 2, color: "rgba(232,201,138,0.9)",
       speed: 170, size: 8, life: 0.5, gravity: 260, angle: Math.PI / 2,
       spread: 1.6 });
+  },
+  onGrassSpray() {
+    spawnAtPlayer({ count: 2, color: "rgba(140,190,110,0.85)",
+      speed: 150, size: 7, life: 0.45, gravity: 300, angle: Math.PI / 2,
+      spread: 1.8 });
   },
 };
 
@@ -197,6 +234,26 @@ document.getElementById("results-again").addEventListener("click", restartRace);
 document.getElementById("pause-resume").addEventListener("click", resumeRace);
 document.getElementById("pause-restart").addEventListener("click", restartRace);
 
+/** Narrate confirmed position changes involving the player. */
+function narratePositionChanges(events) {
+  for (const { racer, from, to } of events) {
+    if (!racer.isPlayer || game.state !== "racing") continue;
+    if (game.raceTime - game.lastOvertakeMsgAt < 2.2) continue;
+    game.lastOvertakeMsgAt = game.raceTime;
+    if (to < from) {
+      game.stats.overtakes += from - to;
+      audio.overtake(true);
+      hud.showMessage(
+        to === 1 ? "INTO THE LEAD!" : `UP TO ${ordinal(to).toUpperCase()}!`,
+        to === 1 ? "Defend the sunset crown" : "", 1.3, game.time);
+    } else if (game.raceTime > 6) {
+      audio.overtake(false);
+      hud.showMessage(`DOWN TO ${ordinal(to).toUpperCase()}`,
+        "The slipstream is your friend", 1.2, game.time);
+    }
+  }
+}
+
 /** One fixed simulation step. */
 function simulate(dt) {
   game.time += dt;
@@ -227,8 +284,9 @@ function simulate(dt) {
   if (game.state !== "racing" && game.state !== "finished") return;
   game.raceTime += dt;
 
-  // Player: keyboard, or the autopilot for scripted playtests. After
-  // finishing, the autopilot cruises the kart home behind the panel.
+  // Player: keyboard/gamepad, or the autopilot for scripted
+  // playtests. After finishing, the autopilot cruises the kart home
+  // behind the panel.
   let playerInput = input;
   if (game.autopilot || game.state === "finished") {
     playerInput = autopilotInput(game.player, game);
@@ -236,17 +294,42 @@ function simulate(dt) {
       useItem(game.player, game, hooks);
     }
   }
-  updatePlayerKart(game.player, playerInput, game.track, dt, hooks);
+  updatePlayerKart(game.player, playerInput, game.track, dt, hooks, game.racers);
+  game.stats.topSpeedKmh = Math.max(game.stats.topSpeedKmh,
+    game.player.speed / MAX_SPEED * 184);
 
   for (const racer of game.racers) {
     if (!racer.isPlayer) updateAiKart(racer, game, dt, hooks);
   }
-  resolveKartContact(game.racers);
+  const contacts = resolveKartContact(game.racers);
+  if (contacts.some(([a, b]) => a.isPlayer || b.isPlayer) &&
+      game.time - game.lastBumpAt > 0.5) {
+    game.lastBumpAt = game.time;
+    audio.bump();
+  }
   updateItems(game, dt, hooks);
   game.standings = computeStandings(game.racers);
+  narratePositionChanges(updatePositionTracking(game.racers, dt));
 
   for (const racer of game.racers) {
     const event = updateLapProgress(racer, game.track, game.raceTime);
+    // Fastest-lap bookkeeping for the whole field.
+    if (racer.justSetBestLap) {
+      const holder = fastestLapHolder(game.racers);
+      if (holder === racer && game.fastestLap !== racer &&
+          racer.lap >= 2 && game.state === "racing") {
+        game.fastestLap = racer;
+        if (racer.isPlayer) {
+          audio.fastestLap();
+          hud.showMessage("FASTEST LAP!", formatTime(racer.bestLapTime), 1.8, game.time);
+        } else if (Math.abs(racer.totalDist - game.player.totalDist) < 14000) {
+          hud.showMessage(`${racer.name} FASTEST LAP`,
+            formatTime(racer.bestLapTime), 1.4, game.time);
+        }
+      } else if (holder) {
+        game.fastestLap = holder;
+      }
+    }
     if (!event || !racer.isPlayer) continue;
     if (event === "lap") {
       audio.lap(false);
@@ -304,6 +387,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const realDt = Math.min(0.1, (now - lastTimestamp) / 1000);
   lastTimestamp = now;
+  input.poll();
   if (game.state !== "paused") {
     accumulator += realDt * game.timeScale;
     let steps = 0;
@@ -323,7 +407,8 @@ function frame(now) {
   audio.setEngine(
     game.player.speed / MAX_SPEED,
     game.player.drifting,
-    game.state === "racing" || game.state === "finished");
+    game.state === "racing" || game.state === "finished",
+    game.player.drafting);
 }
 
 // Boot onto the grid behind the title menu.
@@ -332,7 +417,7 @@ requestAnimationFrame(frame);
 
 // Debug / playtest interface: real race state, scripted driving.
 window.__kartGP = {
-  version: "1.0.0",
+  version: "1.1.0",
   startRace,
   restartRace,
   setAutopilot(enabled) { game.autopilot = Boolean(enabled); },
@@ -346,8 +431,11 @@ window.__kartGP = {
       countdownLights: game.countdownLights,
       cameraBlend: game.cameraBlend,
       totalLaps: TOTAL_LAPS,
+      fastestLap: game.fastestLap ? game.fastestLap.name : null,
       player: {
         position: player.position,
+        bestPosition: player.bestPosition,
+        placesGained: player.placesGained,
         lap: player.lap,
         speed: player.speed,
         speedPercent: player.speed / MAX_SPEED,
@@ -356,9 +444,11 @@ window.__kartGP = {
         item: player.item,
         itemRoulette: player.itemRouletteT > 0,
         coins: player.coins,
+        coinStreak: player.coinStreak,
         drifting: player.drifting,
         driftTier: player.driftTier,
         boostTier: player.boostT > 0 ? player.boostTier : 0,
+        drafting: player.drafting,
         shield: player.shieldT > 0,
         magnet: player.magnetT > 0,
         spinning: player.spinT > 0,
@@ -376,6 +466,7 @@ window.__kartGP = {
         lap: racer.lap,
         totalDist: racer.totalDist,
         item: racer.item,
+        drafting: racer.drafting,
         spinning: racer.spinT > 0,
         spinCount: racer.spinCount,
         finished: racer.finished,

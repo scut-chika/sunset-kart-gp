@@ -1,7 +1,8 @@
 // render-karts.js — drawing the karts and everything that moves with
 // them: rear-view kart sprites in eight liveries, drift flames and
-// smoke, shield bubbles, spin-outs, item boxes, coins and oil slicks.
-// All vector shapes on Canvas 2D; no image assets anywhere.
+// wheel sparks, slipstream streaks, shield bubbles, magnet rings,
+// spin-outs, item boxes, coins and oil slicks. All vector shapes on
+// Canvas 2D; no image assets anywhere.
 
 function roundedRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -45,6 +46,13 @@ export function drawKart(ctx, x, y, w, racer, time) {
   if (racer.drifting && racer.driftTier > 0) {
     drawBoostFlames(ctx, u, racer.driftTier, time, 0.55);
   }
+  // Drift sparks spit from the loaded rear tyre, coloured by the
+  // tier being banked — the charge is readable from behind.
+  if (racer.drifting) drawDriftSparks(ctx, u, racer, time);
+  // Slipstream streaks hug the kart while it sits in the pocket.
+  if (racer.drafting) drawDraftStreaks(ctx, u, time, racer.id);
+  // Magnet ring: a dashed gold orbit while coins are being pulled in.
+  if (racer.magnetT > 0) drawMagnetRing(ctx, u, time);
 
   // Rear tyres, chunky with pale hubs.
   for (const side of [-1, 1]) {
@@ -166,8 +174,14 @@ export function drawKart(ctx, x, y, w, racer, time) {
   ellipse(ctx, -6 * u, -46 * u, 4.5 * u, 3 * u);
   ctx.restore();
 
-  // Shield bubble over everything.
+  // Shield bubble over everything; it flickers as it runs out so the
+  // driver knows the protection is about to drop.
   if (racer.shieldT > 0) {
+    if (racer.shieldT < 1.6 && Math.sin(time * 18) > 0.35) {
+      ctx.restore();
+      drawNameTag(ctx, x, y, w, h, racer);
+      return;
+    }
     const pulse = 1 + Math.sin(time * 6 + racer.id) * 0.02;
     ctx.fillStyle = "rgba(79,195,247,0.2)";
     ellipse(ctx, 0, -8 * u, 56 * u * pulse, 52 * u * pulse);
@@ -184,25 +198,28 @@ export function drawKart(ctx, x, y, w, racer, time) {
     ctx.stroke();
   }
   ctx.restore();
+  drawNameTag(ctx, x, y, w, h, racer);
+}
 
-  // Name tag for rivals once they are big enough to read.
-  if (!racer.isPlayer && w > 175) {
-    ctx.save();
-    ctx.font = `800 ${Math.max(11, w * 0.085)}px system-ui, sans-serif`;
-    const label = racer.name;
-    const tw = ctx.measureText(label).width;
-    const tagY = y - h * 1.06;
-    ctx.fillStyle = "rgba(38,18,48,0.62)";
-    roundedRect(ctx, x - tw / 2 - 7, tagY - 11, tw + 14, 20, 10);
-    ctx.fill();
-    ctx.fillStyle = racer.body;
-    ellipse(ctx, x - tw / 2 - 0, tagY - 1, 4, 4);
-    ctx.fillStyle = "#fff7ea";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(label, x - tw / 2 + 7, tagY);
-    ctx.restore();
-  }
+/** Name tag for rivals once they are big enough to read, with the
+ *  live position so a screenshot tells the race story at a glance. */
+function drawNameTag(ctx, x, y, w, h, racer) {
+  if (racer.isPlayer || w <= 175) return;
+  ctx.save();
+  ctx.font = `800 ${Math.max(11, w * 0.085)}px system-ui, sans-serif`;
+  const label = `${racer.position} ${racer.name}`;
+  const tw = ctx.measureText(label).width;
+  const tagY = y - h * 1.06;
+  ctx.fillStyle = "rgba(38,18,48,0.62)";
+  roundedRect(ctx, x - tw / 2 - 7, tagY - 11, tw + 14, 20, 10);
+  ctx.fill();
+  ctx.fillStyle = racer.body;
+  ellipse(ctx, x - tw / 2 - 0, tagY - 1, 4, 4);
+  ctx.fillStyle = "#fff7ea";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, x - tw / 2 + 7, tagY);
+  ctx.restore();
 }
 
 /** Layered exhaust flames; tier 1 is blue, tier 2 is orange. */
@@ -228,6 +245,56 @@ function drawBoostFlames(ctx, u, tier, time, strength = 1) {
       ctx.fill();
     });
   }
+}
+
+/** Sparks from the loaded rear tyre while drifting, tier-coloured. */
+function drawDriftSparks(ctx, u, racer, time) {
+  const colors = ["rgba(220,215,235,0.9)", "rgba(120,220,255,0.95)",
+    "rgba(255,170,60,0.95)"];
+  ctx.fillStyle = colors[Math.min(2, racer.driftTier)];
+  const side = racer.driftDir >= 0 ? 1 : -1;
+  for (let i = 0; i < 9; i++) {
+    // Deterministic pseudo-random spray, reseeded every frame slice.
+    const seed = Math.sin(i * 127.1 + Math.floor(time * 24) * 311.7) * 43758.5;
+    const frac = seed - Math.floor(seed);
+    const seed2 = Math.sin(i * 269.5 + Math.floor(time * 24) * 183.3) * 28001.8;
+    const frac2 = seed2 - Math.floor(seed2);
+    const sx = side * (40 + frac * 26) * u;
+    const sy = (34 - frac2 * 16) * u;
+    const r = (1.1 + frac2 * 1.8) * u;
+    ellipse(ctx, sx, sy, r * 1.7, r * 0.7);
+  }
+}
+
+/** Wind streaks wrapping a kart that is drafting in the pocket. */
+function drawDraftStreaks(ctx, u, time, id) {
+  ctx.strokeStyle = "rgba(210,240,255,0.55)";
+  ctx.lineCap = "round";
+  for (let i = 0; i < 6; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const lane = Math.floor(i / 2);
+    const phase = (time * 2.6 + i * 0.37 + id * 0.13) % 1;
+    const y = (-34 + phase * 78) * u;
+    const x = side * (52 + lane * 9) * u;
+    ctx.lineWidth = (2.6 - lane * 0.6) * u;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + side * 7 * u, y + 16 * u, x, y + 30 * u);
+    ctx.stroke();
+  }
+}
+
+/** Dashed gold orbit shown while the coin magnet is active. */
+function drawMagnetRing(ctx, u, time) {
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,201,60,0.8)";
+  ctx.lineWidth = 2.4 * u;
+  ctx.setLineDash([7 * u, 6 * u]);
+  ctx.lineDashOffset = -time * 46 * u;
+  ctx.beginPath();
+  ctx.ellipse(0, -6 * u, 62 * u, 50 * u, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 }
 
 /** A glowing item box: glassy cube, spinning question star inside. */

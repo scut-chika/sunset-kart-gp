@@ -2,17 +2,20 @@
 //
 // Items are drawn from glowing boxes on the road. The draw is weighted
 // by race position: leaders mostly get defence, trailing racers draw
-// the strong comeback tools. Every item reads clearly before it lands:
-// a turbo can, a glossy oil slick, a shield bubble, a coin magnet.
+// the strong comeback tools — and the tools themselves scale a little
+// with position, so a last-place turbo burns longer than a leader's.
+// Every item reads clearly before it lands: a turbo can, a glossy oil
+// slick, a shield bubble, a coin magnet. Coins chain into a streak:
+// collect quickly and each one is worth a longer top-speed nudge.
 
 import { loopDelta } from "./track.js";
 import { startSpin } from "./physics.js";
 
 export const ITEM_DEFS = {
-  turbo:  { label: "TURBO CAN", color: "#ff6b35" },
-  oil:    { label: "OIL SLICK", color: "#8e6cc8" },
-  shield: { label: "SHIELD",    color: "#4fc3f7" },
-  magnet: { label: "MAGNET",    color: "#ffd166" },
+  turbo: { label: "TURBO CAN", color: "#ff6b35" },
+  oil: { label: "OIL SLICK", color: "#8e6cc8" },
+  shield: { label: "SHIELD", color: "#4fc3f7" },
+  magnet: { label: "MAGNET", color: "#ffd166" },
 };
 
 // Weight tables by position band: [turbo, oil, shield, magnet].
@@ -31,6 +34,19 @@ export function rollItem(position, rng) {
     if (roll <= 0) return ITEM_KEYS[i];
   }
   return "turbo";
+}
+
+/**
+ * How long a turbo burn lasts from this position: leaders get a
+ * nudge, the back of the field gets a real slingshot. The roulette
+ * also settles faster the further back you are — waiting is a tax
+ * the trailing racer should not pay twice.
+ */
+export function turboDuration(position) {
+  return 1.15 + Math.max(0, position - 1) * 0.14; // 1.15 s … 2.13 s
+}
+export function rouletteDuration(position) {
+  return position >= 6 ? 0.55 : position <= 2 ? 0.95 : 0.8;
 }
 
 /** Inline SVG icons for the HUD item slot (no external assets). */
@@ -53,7 +69,7 @@ export function useItem(racer, game, hooks = {}) {
   racer.itemCooldownT = 3.5;
   if (item === "turbo") {
     racer.boostTier = 2;
-    racer.boostT = Math.max(racer.boostT, 1.5);
+    racer.boostT = Math.max(racer.boostT, turboDuration(racer.position));
     hooks.onTurbo?.(racer);
   } else if (item === "oil") {
     game.oilSlicks.push({
@@ -99,6 +115,11 @@ export function updateItems(game, dt, hooks = {}) {
     if (racer.item) racer.itemHeldT = (racer.itemHeldT ?? 0) + dt;
     if (racer.shieldT > 0) racer.shieldT -= dt;
     if (racer.magnetT > 0) racer.magnetT -= dt;
+    // Coin streak decays if the chain goes quiet.
+    if (racer.coinStreakT > 0) {
+      racer.coinStreakT -= dt;
+      if (racer.coinStreakT <= 0) racer.coinStreak = 0;
+    }
 
     // The roulette settles into the rolled item.
     if (racer.itemRouletteT > 0) {
@@ -123,14 +144,16 @@ export function updateItems(game, dt, hooks = {}) {
           box.active = false;
           box.respawnT = 7;
           racer.pendingItem = rollItem(racer.position, game.rng);
-          racer.itemRouletteT = 0.85;
+          racer.itemRouletteT = rouletteDuration(racer.position);
           hooks.onItemBox?.(racer);
           break;
         }
       }
     }
 
-    // Coins: drive over them, or let the magnet pull them in.
+    // Coins: drive over them, or let the magnet pull them in. A quick
+    // chain builds the streak; every fifth chained coin pays a small
+    // boost, so the coin line is worth defending.
     for (const coin of track.coins) {
       if (!coin.active) continue;
       const dz = loopDelta(track, lapZ, coin.z);
@@ -141,6 +164,13 @@ export function updateItems(game, dt, hooks = {}) {
         coin.active = false;
         coin.respawnT = 18;
         racer.coins = Math.min(20, racer.coins + 1);
+        racer.coinStreak = (racer.coinStreak ?? 0) + 1;
+        racer.coinStreakT = 2.4;
+        if (racer.coinStreak % 5 === 0) {
+          racer.boostTier = Math.max(racer.boostTier, 1);
+          racer.boostT = Math.max(racer.boostT, 0.55);
+          hooks.onCoinStreak?.(racer, racer.coinStreak);
+        }
         hooks.onCoin?.(racer, coin, magnetised && !drivenOver);
       }
     }
@@ -159,8 +189,12 @@ export function updateItems(game, dt, hooks = {}) {
       if (Math.abs(racer.totalDist - slick.totalDist) < 200 &&
           Math.abs(racer.offset - slick.offset) < 0.36) {
         if (racer.shieldT > 0) {
+          // The bubble pops the slick and converts the save into a
+          // short boost — defence that still moves you forward.
           racer.shieldT = 0;
-          slick.age = 999; // the bubble pops the slick away
+          racer.boostTier = Math.max(racer.boostTier, 1);
+          racer.boostT = Math.max(racer.boostT, 0.6);
+          slick.age = 999;
           hooks.onShieldBlock?.(racer);
         } else if (startSpin(racer)) {
           slick.age = 999;

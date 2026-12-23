@@ -187,7 +187,14 @@ export function renderWorld(ctx, game, width, height, dt) {
     ctx.restore();
   }
 
-  if (player.boostT > 0 && blend > 0.9) drawSpeedLines(ctx, game, width, height);
+  // Speed lines sell velocity: full strength on boost, a whisper at
+  // flat-out pace or while drafting in the pocket.
+  if (blend > 0.9 && player.boostT > 0) {
+    drawSpeedLines(ctx, game, width, height, 1);
+  } else if (blend > 0.9 && (player.drafting ||
+      player.speed > SEGMENT_LENGTH * 62 * 0.97)) {
+    drawSpeedLines(ctx, game, width, height, 0.45);
+  }
   drawVignette(ctx, width, height);
   return { kartScreens, playerScreen: kartScreens.get(player.id) ?? null };
 }
@@ -346,6 +353,9 @@ function drawSky(ctx, game, width, height) {
   drawCloudLayer(ctx, game.skyOffset ?? 0, width, height, 0.1, "rgba(255,170,140,0.34)", 5);
   drawCloudLayer(ctx, (game.skyOffset ?? 0) * 0.55 + 0.37, width, height, 0.24, "rgba(255,205,160,0.45)", 4);
 
+  // Gulls riding the evening air, drifting against the bends.
+  drawGulls(ctx, game, width, height);
+
   // Headland silhouette with the far lighthouse blink.
   const hillShift = ((game.hillOffset ?? 0) % 1) * width;
   ctx.fillStyle = "#5b3260";
@@ -384,10 +394,10 @@ function drawCloudLayer(ctx, offset, width, height, baseY, color, count) {
   }
 }
 
-/** Radial streaks while boosting. */
-function drawSpeedLines(ctx, game, width, height) {
+/** Radial streaks at speed; strength scales count and opacity. */
+function drawSpeedLines(ctx, game, width, height, strength = 1) {
   ctx.save();
-  ctx.strokeStyle = "rgba(255,247,234,0.4)";
+  ctx.strokeStyle = `rgba(255,247,234,${0.4 * strength})`;
   ctx.lineWidth = 3;
   ctx.lineCap = "round";
   const cx = width / 2, cy = height * 0.56;
@@ -401,6 +411,27 @@ function drawSpeedLines(ctx, game, width, height) {
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/** A loose skein of gulls: two-stroke wings, slow flap, parallax drift. */
+function drawGulls(ctx, game, width, height) {
+  ctx.strokeStyle = "rgba(51,18,46,0.55)";
+  ctx.lineCap = "round";
+  for (let i = 0; i < 7; i++) {
+    const drift = ((i * 0.19 + game.time * 0.008 -
+      (game.skyOffset ?? 0) * 0.12) % 1.2 + 1.2) % 1.2;
+    const gx = drift * width - width * 0.1;
+    const gy = height * (0.13 + (i % 3) * 0.045) +
+      Math.sin(game.time * 0.9 + i * 1.7) * 5;
+    const flap = Math.sin(game.time * 6 + i * 2.3) * 4.5;
+    const wing = 11 + (i % 3) * 3;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(gx - wing, gy + flap);
+    ctx.quadraticCurveTo(gx - wing * 0.4, gy - 3, gx, gy);
+    ctx.quadraticCurveTo(gx + wing * 0.4, gy - 3, gx + wing, gy + flap);
+    ctx.stroke();
+  }
 }
 
 function drawVignette(ctx, width, height) {
@@ -422,7 +453,7 @@ const SCENERY_WIDTHS = {
   palm: 980, pine: 820, lamp: 300, umbrella: 720, rocks: 860,
   grandstand: 2100, lighthouse: 1250,
   "billboard-sunset": 1550, "billboard-turbo": 1550, "billboard-kart": 1550,
-  "shortcut-sign": 560,
+  "shortcut-sign": 560, "chevron-left": 620, "chevron-right": 620,
 };
 
 function drawScenery(ctx, sprite, seg, width, game) {
@@ -448,6 +479,8 @@ function drawScenery(ctx, sprite, seg, width, game) {
     case "grandstand": drawGrandstand(ctx, u, game.time); break;
     case "lighthouse": drawLighthouse(ctx, u, game.time); break;
     case "shortcut-sign": drawShortcutSign(ctx, u); break;
+    case "chevron-left": drawChevron(ctx, u, -1); break;
+    case "chevron-right": drawChevron(ctx, u, 1); break;
     default: drawBillboard(ctx, u, sprite.kind); break;
   }
   ctx.restore();
@@ -689,6 +722,31 @@ function drawShortcutSign(ctx, u) {
   ctx.font = `900 ${15 * u}px system-ui, sans-serif`;
   ctx.textAlign = "center";
   ctx.fillText("SAND CUT", -4 * u, -74 * u);
+}
+
+/** Chevron warning board on the outside of a sharp bend. */
+function drawChevron(ctx, u, dir) {
+  ctx.fillStyle = "#3c3748";
+  ctx.fillRect(-26 * u, -34 * u, 6 * u, 34 * u);
+  ctx.fillRect(20 * u, -34 * u, 6 * u, 34 * u);
+  ctx.fillStyle = "#fff7ea";
+  ctx.strokeStyle = "#e63946";
+  ctx.lineWidth = 4 * u;
+  ctx.beginPath();
+  ctx.roundRect(-48 * u, -78 * u, 96 * u, 46 * u, 7 * u);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = "#e63946";
+  ctx.lineWidth = 11 * u;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const cx of [-24, 2, 28]) {
+    ctx.beginPath();
+    ctx.moveTo((cx - dir * 11) * u, -68 * u);
+    ctx.lineTo((cx + dir * 9) * u, -55 * u);
+    ctx.lineTo((cx - dir * 11) * u, -42 * u);
+    ctx.stroke();
+  }
 }
 
 function drawBillboard(ctx, u, kind) {
