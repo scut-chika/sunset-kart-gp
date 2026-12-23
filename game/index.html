@@ -24,6 +24,7 @@
 
     <div id="hud-position" class="hud-card">
       <div id="hud-position-value">8<span class="hud-suffix">th</span><span class="hud-dim">/8</span></div>
+      <div id="hud-gaps"></div>
       <ol id="hud-standings"></ol>
     </div>
 
@@ -36,9 +37,10 @@
     <div id="hud-speed" class="hud-card">
       <div id="hud-speed-value">0</div>
       <div id="hud-speed-unit">km/h</div>
-      <div id="hud-coins"><span id="hud-coin-dot"></span><span id="hud-coin-count">0</span></div>
+      <div id="hud-coins"><span id="hud-coin-dot"></span><span id="hud-coin-count">0</span><span id="hud-coin-streak"></span></div>
     </div>
 
+    <div id="hud-drift"><div id="hud-drift-fill"></div><span>DRIFT</span></div>
     <canvas id="hud-minimap" width="196" height="150"></canvas>
     <div id="hud-message"></div>
     <div id="hud-submessage"></div>
@@ -61,10 +63,12 @@
         <div><kbd>SPACE</kbd><span>hold to drift, release to boost</span></div>
         <div><kbd>SHIFT</kbd> / click<span>use item</span></div>
         <div><kbd>P</kbd> pause · <kbd>R</kbd> restart · <kbd>M</kbd> mute</div>
+        <div>Gamepad<span>stick steer · triggers pedal · A drift · B item</span></div>
       </div>
       <p class="menu-foot">Turbo cans, oil slicks, shield bubbles and coin
         magnets hide in the glowing boxes. Trailing racers draw stronger
-        items — nobody is out of this race.</p>
+        items, slipstreams reward patience, and coin streaks pay boost —
+        nobody is out of this race.</p>
     </div>
   </section>
 
@@ -88,6 +92,7 @@
         <thead><tr><th>POS</th><th>RACER</th><th>TIME / GAP</th><th>BEST LAP</th></tr></thead>
         <tbody id="results-body"></tbody>
       </table>
+      <p id="results-stats"></p>
       <button id="results-again" type="button">RACE AGAIN</button>
     </div>
   </section>
